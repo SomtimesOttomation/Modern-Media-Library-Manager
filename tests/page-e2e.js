@@ -111,6 +111,12 @@ async function run() {
   await page.waitForSelector('.rd-tbl tbody tr', { timeout: 20000 }).catch(() => {});
   check((await page.$$('.rd-tbl tbody tr')).length === 4 && await page.isVisible('.rd-head >> text=Radarr has Bluray-1080p'), 'Search Radarr: the interactive search lists the releases and Radarr\'s copy');
   await page.screenshot({ path: path.join(outDir, 'e2e-radarr.png') });
+  const rdSize = await page.evaluate(() => { const h = document.querySelector('.rd-host').getBoundingClientRect(), f = document.getElementById('frame').getBoundingClientRect(); return { k: h.width / f.width, w: h.width, tall: h.height / window.innerHeight }; });
+  check(((rdSize.k >= 0.549 && rdSize.k <= 0.751) || rdSize.w === 900) && rdSize.tall >= 0.8, `Search Radarr: 55-75% of the poster view wide and tall (${Math.round(rdSize.k * 100)}%, ${Math.round(rdSize.tall * 100)}% high)`);
+  await page.evaluate(() => document.documentElement.style.setProperty('--content-w', '1300px')); await page.waitForTimeout(300);
+  const rdCustom = await page.evaluate(() => [document.querySelector('.rd-host').getBoundingClientRect().width, document.getElementById('frame').getBoundingClientRect().width]);
+  check(Math.abs(rdCustom[0] - rdCustom[1] * 0.75) < 2, `Search Radarr: follows a custom poster-view width (${Math.round(rdCustom[0])} of ${Math.round(rdCustom[1])} px)`);
+  await page.evaluate(() => document.documentElement.style.removeProperty('--content-w'));
   check((await page.$$('.rd-tbl .rd-rej')).length === 2, 'Search Radarr: rejected releases are marked, with Radarr\'s reasons');
   await page.click('label:has-text("Radarr rejected") input'); await page.waitForTimeout(150);
   check((await page.$$('.rd-tbl tbody tr')).length === 2, 'Search Radarr: hide the rejected releases');

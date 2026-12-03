@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.27.3
+
+**Redesign**
+- Search Radarr is bigger: 88% of the window's height (the release list scrolls under fixed column headings) and 55-75% of the poster view's width, following the width presets and your custom width.
+- The Movies / TV Shows row (Collections, Tools, sort and views) stays pinned under the top bar while you scroll; with Glass it is frosted so it stays readable.
+
 ## 0.27.2
 
 **Bug/Fix**

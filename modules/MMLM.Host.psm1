@@ -68,14 +68,14 @@ function Send-HostEventNow { param([string]$Name, $Data) Send-Page (ConvertTo-Pa
 function Push-HostEvent { param([string]$Name, $Data) if ($script:Out) { $script:Out.Enqueue((ConvertTo-PageJson ([ordered]@{ event = $Name; data = $Data }))) } }
 
 function Get-HostModuleFiles {
-    @('MMLM.Library.psm1', 'MMLM.Plex.psm1', 'MMLM.Jellyfin.psm1', 'MMLM.Server.psm1', 'MMLM.Fetch.psm1', 'MMLM.Doctor.psm1') | ForEach-Object { Join-Path (Join-Path $script:Root 'modules') $_ }
+    @('MMLM.Library.psm1', 'MMLM.Plex.psm1', 'MMLM.Jellyfin.psm1', 'MMLM.Server.psm1', 'MMLM.Fetch.psm1', 'MMLM.Doctor.psm1', 'MMLM.Radarr.psm1') | ForEach-Object { Join-Path (Join-Path $script:Root 'modules') $_ }
 }
 
 function Read-HostSettings {
     # The same settings file the app writes (%LOCALAPPDATA%\Modern-Media-Library-Manager\settings.json); read only here.
     $p = Join-Path $script:AppData 'settings.json'
     # server keys: Plex (shared with the window app), Jellyfin, and which server each library comes from
-    $s = @{ PlexUrl = ''; PlexTokenProtected = ''; JellyfinUrl = ''; JellyfinKeyProtected = ''; MoviesServer = 'plex'; TvServer = 'plex' }
+    $s = @{ PlexUrl = ''; PlexTokenProtected = ''; JellyfinUrl = ''; JellyfinKeyProtected = ''; MoviesServer = 'plex'; TvServer = 'plex'; RadarrUrl = ''; RadarrKeyProtected = '' }
     if (Test-Path -LiteralPath $p) {
         try { $j = [IO.File]::ReadAllText($p) | ConvertFrom-Json; foreach ($k in @($s.Keys)) { if ($j.PSObject.Properties[$k] -and $j.$k) { $s[$k] = [string]$j.$k } } } catch { Write-HostLog 'settings' $_ }
     }
@@ -177,7 +177,8 @@ function Get-PlexInfo {
     $set = Read-HostSettings
     @{ url = [string]$set.PlexUrl; hasToken = [bool]$set.PlexTokenProtected
         jellyfin = @{ url = [string]$set.JellyfinUrl; hasKey = [bool]$set.JellyfinKeyProtected }
-        use = @{ movies = [string]$set.MoviesServer; tv = [string]$set.TvServer } }
+        use = @{ movies = [string]$set.MoviesServer; tv = [string]$set.TvServer }
+        radarr = @{ url = [string]$set.RadarrUrl; hasKey = [bool]$set.RadarrKeyProtected } }
 }
 
 function Get-SnapshotFile { param([string]$Tab) Join-Path (Join-Path $script:AppData 'Library') ($(if ($Tab -eq 'tv') { 'tv.mmls' } else { 'movies.mmls' })) }
@@ -607,6 +608,54 @@ function Start-HostServerTest {
     $ps = [powershell]::Create()
     [void]$ps.AddScript($script:ServerTestScript).AddArgument(@(Get-HostModuleFiles)).AddArgument((New-WorkerContext $sync)).AddArgument($server)
     $script:ServerTest = @{ Ps = $ps; Async = $ps.BeginInvoke(); Kind = $Kind }
+}
+# Radarr (Settings > Connectors; a movie card's Search Radarr): one job at a time, in the background, so the host never
+# waits on the network. Answers come as 'radarr' events: { op, ok, error, ... }.
+$script:RadarrJob = $null
+$script:RadarrScript = {
+    param($ModuleFiles, $Ctx, $Url, $Key, $Op, $A)
+    foreach ($m in $ModuleFiles) { Import-Module $m -DisableNameChecking }
+    Set-MmlmContext -Values $Ctx
+    try {
+        switch ($Op) {
+            'test'   { @{ ok = $true; info = (Test-MmlmRadarr -BaseUrl $Url -Key $Key) } }
+            'search' {
+                $mv = Find-MmlmRadarrMovie -BaseUrl $Url -Key $Key -TmdbId ([string]$A.tmdb) -ImdbId ([string]$A.imdb)
+                if (-not $mv) { @{ ok = $true; movie = $null; releases = @() } }
+                else { @{ ok = $true; movie = $mv; releases = @(Get-MmlmRadarrReleases -BaseUrl $Url -Key $Key -MovieId $mv.id) } }
+            }
+            'grab'   { [void](Send-MmlmRadarrGrab -BaseUrl $Url -Key $Key -Guid ([string]$A.guid) -IndexerId ([int]$A.indexerId)); @{ ok = $true } }
+        }
+    } catch { @{ ok = $false; error = $_.Exception.Message } }
+}
+function Get-HostRadarr {
+    $set = Read-HostSettings
+    $key = ''
+    try { $key = Unprotect-MmlmSecret $set.RadarrKeyProtected } catch { Write-HostLog 'radarr key' $_ }
+    @{ Url = [string]$set.RadarrUrl; Key = $key }
+}
+function Start-HostRadarr {
+    param([ValidateSet('test', 'search', 'grab')][string]$Op, $A)
+    if ($script:RadarrJob) { throw 'Radarr is still busy with the last request.' }
+    $r = Get-HostRadarr
+    if (-not $r.Url) { throw 'Add your Radarr server in Settings > Connectors first.' }
+    if (-not $r.Key) { throw 'Add your Radarr API key in Settings > Connectors first.' }
+    $sync = [hashtable]::Synchronized(@{ Text = ''; Value = 0; Max = 0; Cancel = $false; Done = $false; PhaseLo = 0.0; PhaseHi = 1.0 })
+    $ps = [powershell]::Create()
+    [void]$ps.AddScript($script:RadarrScript).AddArgument(@(Get-HostModuleFiles)).AddArgument((New-WorkerContext $sync)).AddArgument($r.Url).AddArgument($r.Key).AddArgument($Op).AddArgument($A)
+    $script:RadarrJob = @{ Ps = $ps; Async = $ps.BeginInvoke(); Op = $Op; Rid = [string]$A.rid }
+}
+function Get-RadarrEvents {
+    $x = $script:RadarrJob
+    if (-not $x -or -not $x.Async.IsCompleted) { return }
+    $script:RadarrJob = $null
+    $res = $null
+    try { $res = @($x.Ps.EndInvoke($x.Async)) | Select-Object -Last 1 } catch { $res = @{ ok = $false; error = $_.Exception.Message } }
+    finally { $x.Ps.Dispose() }
+    if ($null -eq $res) { $res = @{ ok = $false; error = 'No answer from Radarr.' } }
+    $ev = [ordered]@{ op = $x.Op; rid = $x.Rid; ok = [bool]$res.ok; error = [string]$res.error }
+    foreach ($k in 'info', 'movie', 'releases') { if ($res.ContainsKey($k)) { $ev[$k] = $res[$k] } }
+    Push-HostEvent 'radarr' $ev
 }
 function Get-ServerTestEvents {
     $x = $script:ServerTest
@@ -1330,6 +1379,25 @@ $script:Commands = [ordered]@{
             if ($key) { $v.JellyfinKeyProtected = Protect-MmlmSecret $key }
             Save-HostServerSettings $v
             ConvertTo-PageJson (Get-PlexInfo) } }
+    'radarr.set'     = @{ Fetch = $false; Run = {
+            # Radarr address and API key (the key is stored encrypted for this Windows user, like the Plex token)
+            param($a)
+            $url = ([string]$a.url).Trim().TrimEnd('/')
+            if ($url -and $url -notmatch '^https?://[^\s/]+(:\d+)?(/[^\s]*)?$') { throw 'The Radarr address looks like http://server:7878' }
+            $v = @{ RadarrUrl = $url }
+            $key = ([string]$a.key).Trim()
+            if ($key) { if ($key -notmatch '^[A-Za-z0-9]{20,64}$') { throw 'That does not look like a Radarr API key (Settings > General > Security in Radarr).' }; $v.RadarrKeyProtected = Protect-MmlmSecret $key }
+            Save-HostServerSettings $v
+            ConvertTo-PageJson (Get-PlexInfo) } }
+    'radarr.test'    = @{ Fetch = $true; Run = { param($a) Start-HostRadarr -Op 'test' -A @{}; 'true' } }
+    'radarr.search'  = @{ Fetch = $true; Run = {
+            # Radarr's interactive search for one movie (by TMDB / IMDb id); the answer comes as a 'radarr' event
+            param($a)
+            Start-HostRadarr -Op 'search' -A @{ rid = [string]$a.rid; tmdb = [string]$a.tmdb; imdb = [string]$a.imdb }; 'true' } }
+    'radarr.grab'    = @{ Fetch = $true; Run = {
+            # sends the picked release to Radarr, which downloads it
+            param($a)
+            Start-HostRadarr -Op 'grab' -A @{ rid = [string]$a.rid; guid = [string]$a.guid; indexerId = [int]$a.indexerId }; 'true' } }
     'server.use'     = @{ Fetch = $false; Run = {
             # which server a library comes from. The next scan of that library reads everything from the new server.
             param($a)
@@ -1497,6 +1565,7 @@ function Receive-DashEvents {
     try { Get-UpdateEvents; Watch-DropFolder } catch { Write-HostLog 'updates' $_ }
     try { Step-HostDoctor } catch { Write-HostLog 'doctor' $_; $script:Doctor = $null }
     try { Get-ServerTestEvents } catch { Write-HostLog 'server test' $_; $script:ServerTest = $null }
+    try { Get-RadarrEvents } catch { Write-HostLog 'radarr' $_; $script:RadarrJob = $null }
     try { Get-MediaInfoEvents } catch { Write-HostLog 'mediainfo' $_; $script:MediaInfo = $null }
     try { Get-SeriesEvents } catch { Write-HostLog 'series' $_ }
     try { Get-ToolEvents } catch { Write-HostLog 'tools' $_ }

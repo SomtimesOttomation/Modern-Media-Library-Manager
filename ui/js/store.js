@@ -246,6 +246,9 @@ export function serverFor(tab) {
   return { kind: 'plex', name: 'Plex', ready: !!(p.url && p.hasToken) };
 }
 export async function useServer(tab, kind) { state.plex = await bridge.request('server.use', { tab, kind }); notify('plex'); }
+// Radarr (Settings > Connectors): address and key; searches and grabs answer with 'radarr' events
+export async function saveRadarr(url, key) { state.plex = await bridge.request('radarr.set', { url, key }); notify('plex'); }
+export const radarrReady = () => !!(state.plex && state.plex.radarr && state.plex.radarr.url && state.plex.radarr.hasKey);
 export async function saveJellyfin(url, key) { state.plex = await bridge.request('jellyfin.set', { url, key }); notify('plex'); }
 export async function savePlex(url, token) {
   state.plex = await bridge.request('plex.set', { url, token });

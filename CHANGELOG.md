@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.27.1
+
+**Bug/Fix**
+- Search Radarr shows one row per release again: on Windows PowerShell 5.1 every release was squeezed into a single row with empty columns, and the header did not name Radarr's file quality.
+
 ## 0.27.0
 
 **Feature**

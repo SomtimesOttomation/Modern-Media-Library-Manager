@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.27.2
+
+**Bug/Fix**
+- Radarr no longer says it is busy: searches, sending a release and testing run side by side, and closing Search Radarr stops waiting for its search.
+- Search Radarr keeps a movie's results for 25 minutes, so opening it again is instant (Search again asks the indexers fresh).
+- A status line in Search Radarr and a bottom-left pill say what Radarr is doing and for how long.
+
 ## 0.27.1
 
 **Bug/Fix**

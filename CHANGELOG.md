@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## 0.27.0
+
+**Feature**
+- Radarr connector: a new Settings > Connectors tab for your Radarr server (address and API key, stored encrypted; Test checks it). Sonarr comes later.
+- Search Radarr on a movie's card (next to Fetch info): runs Radarr's interactive search for that movie and lists the releases like Radarr does (source, age, title, indexer, size, peers, language, quality, score), with Radarr's rejections marked and a filter. Pick one and it is sent to Radarr, which downloads and imports it. Only contacted when you ask.
+
+**Bug/Fix**
+- Save as picture now keeps the card's background artwork.
+- The "Saved" message stays 5 seconds; click it to open the pictures folder with the new PNG selected (cards and infographics).
+
 ## 0.26.0
 
 **Feature**

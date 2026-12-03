@@ -611,7 +611,6 @@ function Start-HostServerTest {
 }
 # Radarr (Settings > Connectors; a movie card's Search Radarr): one job at a time, in the background, so the host never
 # waits on the network. Answers come as 'radarr' events: { op, ok, error, ... }.
-$script:RadarrJob = $null
 $script:RadarrScript = {
     param($ModuleFiles, $Ctx, $Url, $Key, $Op, $A)
     foreach ($m in $ModuleFiles) { Import-Module $m -DisableNameChecking }
@@ -634,28 +633,68 @@ function Get-HostRadarr {
     try { $key = Unprotect-MmlmSecret $set.RadarrKeyProtected } catch { Write-HostLog 'radarr key' $_ }
     @{ Url = [string]$set.RadarrUrl; Key = $key }
 }
+# Several Radarr jobs can run side by side (a search for one movie never blocks sending another release or testing);
+# only the same job twice is refused. A finished search is kept for 25 minutes (Radarr keeps its releases for about
+# 30), so opening Search Radarr again on that movie shows it at once without asking Radarr's indexers again.
+$script:RadarrJobs = @{}
+$script:RadarrCache = @{}
+function Get-RadarrJobList {
+    $now = Get-Date
+    @($script:RadarrJobs.Values | ForEach-Object { [ordered]@{ op = $_.Op; rid = $_.Rid; title = $_.Title; secs = [int]($now - $_.Started).TotalSeconds } })
+}
+function Send-RadarrJobs { Push-HostEvent 'radarrjobs' @{ jobs = @(Get-RadarrJobList) } }
 function Start-HostRadarr {
     param([ValidateSet('test', 'search', 'grab')][string]$Op, $A)
-    if ($script:RadarrJob) { throw 'Radarr is still busy with the last request.' }
+    $rid = [string]$A.rid
+    $id = $Op + '|' + $rid + '|' + [string]$A.guid
+    if ($script:RadarrJobs.ContainsKey($id)) {
+        $j = $script:RadarrJobs[$id]
+        throw ('Radarr is still {0} (started {1} s ago).' -f $(if ($Op -eq 'search') { 'searching for ' + $j.Title } elseif ($Op -eq 'grab') { 'sending that release' } else { 'being tested' }), [int]((Get-Date) - $j.Started).TotalSeconds)
+    }
+    if ($Op -eq 'search' -and -not $A.refresh -and $script:RadarrCache.ContainsKey($rid)) {
+        $c = $script:RadarrCache[$rid]
+        $age = ((Get-Date) - $c.At).TotalSeconds
+        if ($age -lt 1500) { Push-HostEvent 'radarr' ([ordered]@{ op = 'search'; rid = $rid; ok = $true; error = ''; movie = $c.Movie; releases = $c.Releases; cachedSecs = [int]$age }); return }
+        $script:RadarrCache.Remove($rid)
+    }
     $r = Get-HostRadarr
     if (-not $r.Url) { throw 'Add your Radarr server in Settings > Connectors first.' }
     if (-not $r.Key) { throw 'Add your Radarr API key in Settings > Connectors first.' }
     $sync = [hashtable]::Synchronized(@{ Text = ''; Value = 0; Max = 0; Cancel = $false; Done = $false; PhaseLo = 0.0; PhaseHi = 1.0 })
     $ps = [powershell]::Create()
     [void]$ps.AddScript($script:RadarrScript).AddArgument(@(Get-HostModuleFiles)).AddArgument((New-WorkerContext $sync)).AddArgument($r.Url).AddArgument($r.Key).AddArgument($Op).AddArgument($A)
-    $script:RadarrJob = @{ Ps = $ps; Async = $ps.BeginInvoke(); Op = $Op; Rid = [string]$A.rid }
+    $script:RadarrJobs[$id] = @{ Ps = $ps; Async = $ps.BeginInvoke(); Op = $Op; Rid = $rid; Title = [string]$A.title; Started = (Get-Date) }
+    Send-RadarrJobs
+}
+function Stop-HostRadarr {
+    # closing Search Radarr stops waiting for its search (Radarr may finish it on its own; nothing is sent anywhere)
+    param([string]$Rid)
+    foreach ($id in @($script:RadarrJobs.Keys)) {
+        $j = $script:RadarrJobs[$id]
+        if ($j.Op -ne 'search' -or $j.Rid -ne $Rid) { continue }
+        $script:RadarrJobs.Remove($id)
+        try { [void]$j.Ps.BeginStop($null, $null) } catch { Write-HostLog 'radarr stop' $_ }
+    }
+    Send-RadarrJobs
 }
 function Get-RadarrEvents {
-    $x = $script:RadarrJob
-    if (-not $x -or -not $x.Async.IsCompleted) { return }
-    $script:RadarrJob = $null
-    $res = $null
-    try { $res = @($x.Ps.EndInvoke($x.Async)) | Select-Object -Last 1 } catch { $res = @{ ok = $false; error = $_.Exception.Message } }
-    finally { $x.Ps.Dispose() }
-    if ($null -eq $res) { $res = @{ ok = $false; error = 'No answer from Radarr.' } }
-    $ev = [ordered]@{ op = $x.Op; rid = $x.Rid; ok = [bool]$res.ok; error = [string]$res.error }
-    foreach ($k in 'info', 'movie', 'releases') { if ($res.ContainsKey($k)) { $ev[$k] = $res[$k] } }
-    Push-HostEvent 'radarr' $ev
+    $changed = $false
+    foreach ($id in @($script:RadarrJobs.Keys)) {
+        $x = $script:RadarrJobs[$id]
+        if (-not $x.Async.IsCompleted) { continue }
+        $script:RadarrJobs.Remove($id); $changed = $true
+        $res = $null
+        try { $res = @($x.Ps.EndInvoke($x.Async)) | Select-Object -Last 1 } catch { $res = @{ ok = $false; error = $_.Exception.Message } }
+        finally { $x.Ps.Dispose() }
+        if ($null -eq $res) { $res = @{ ok = $false; error = 'No answer from Radarr.' } }
+        $ev = [ordered]@{ op = $x.Op; rid = $x.Rid; ok = [bool]$res.ok; error = [string]$res.error }
+        foreach ($k in 'info', 'movie', 'releases') { if ($res.ContainsKey($k)) { $ev[$k] = $res[$k] } }
+        if ($x.Op -eq 'search' -and $res.ok -and $res.movie) { $script:RadarrCache[$x.Rid] = @{ At = (Get-Date); Movie = $res.movie; Releases = $res.releases } }
+        # a release was sent: the next search for this movie should ask Radarr again
+        if ($x.Op -eq 'grab' -and $res.ok) { $script:RadarrCache.Remove($x.Rid) }
+        Push-HostEvent 'radarr' $ev
+    }
+    if ($changed) { Send-RadarrJobs }
 }
 function Get-ServerTestEvents {
     $x = $script:ServerTest
@@ -1402,11 +1441,13 @@ $script:Commands = [ordered]@{
     'radarr.search'  = @{ Fetch = $true; Run = {
             # Radarr's interactive search for one movie (by TMDB / IMDb id); the answer comes as a 'radarr' event
             param($a)
-            Start-HostRadarr -Op 'search' -A @{ rid = [string]$a.rid; tmdb = [string]$a.tmdb; imdb = [string]$a.imdb }; 'true' } }
+            Start-HostRadarr -Op 'search' -A @{ rid = [string]$a.rid; tmdb = [string]$a.tmdb; imdb = [string]$a.imdb; title = [string]$a.title; refresh = [bool]$a.refresh }; 'true' } }
+    'radarr.cancel'  = @{ Fetch = $false; Run = { param($a) Stop-HostRadarr -Rid ([string]$a.rid); 'true' } }
+    'radarr.jobs'    = @{ Fetch = $false; Run = { param($a) ConvertTo-PageJson @{ jobs = @(Get-RadarrJobList) } } }
     'radarr.grab'    = @{ Fetch = $true; Run = {
             # sends the picked release to Radarr, which downloads it
             param($a)
-            Start-HostRadarr -Op 'grab' -A @{ rid = [string]$a.rid; guid = [string]$a.guid; indexerId = [int]$a.indexerId }; 'true' } }
+            Start-HostRadarr -Op 'grab' -A @{ rid = [string]$a.rid; guid = [string]$a.guid; indexerId = [int]$a.indexerId; title = [string]$a.title }; 'true' } }
     'server.use'     = @{ Fetch = $false; Run = {
             # which server a library comes from. The next scan of that library reads everything from the new server.
             param($a)
@@ -1575,7 +1616,7 @@ function Receive-DashEvents {
     try { Get-UpdateEvents; Watch-DropFolder } catch { Write-HostLog 'updates' $_ }
     try { Step-HostDoctor } catch { Write-HostLog 'doctor' $_; $script:Doctor = $null }
     try { Get-ServerTestEvents } catch { Write-HostLog 'server test' $_; $script:ServerTest = $null }
-    try { Get-RadarrEvents } catch { Write-HostLog 'radarr' $_; $script:RadarrJob = $null }
+    try { Get-RadarrEvents } catch { Write-HostLog 'radarr' $_ }
     try { Get-MediaInfoEvents } catch { Write-HostLog 'mediainfo' $_; $script:MediaInfo = $null }
     try { Get-SeriesEvents } catch { Write-HostLog 'series' $_ }
     try { Get-ToolEvents } catch { Write-HostLog 'tools' $_ }

@@ -25,15 +25,23 @@ const radarrOrder = (a, b) => (a.rejected - b.rejected) || (b.customFormatScore 
 
 export function openRadarr(r, toast = S.toast) {
   if (!S.radarrReady()) { toast('Add your Radarr server in Settings > Connectors first.'); return; }
-  const st = { movie: undefined, rel: [], sort: '', rev: false, hideRej: false, filter: '', sent: new Set(), busy: false, err: '', t0: Date.now(), confirm: '' };
+  const st = { movie: undefined, rel: [], sort: '', rev: false, hideRej: false, filter: '', sent: new Set(), busy: false, err: '', t0: Date.now(), confirm: '', cached: -1 };
+  const name = `${r.Title}${r.Year > 0 ? ` (${r.Year})` : ''}`;
   let offEv = null, timer = 0;
   overlay((close) => {
     const head = h('div', { class: 'rd-head' }), tools = h('div', { class: 'rd-tools' }), body = h('div', { class: 'rd-body' });
     const status = () => {
       const m = st.movie;
-      head.replaceChildren(h('div', null, h('h2', null, `Search Radarr: ${r.Title}${r.Year > 0 ? ` (${r.Year})` : ''}`),
-        h('small', null, m === undefined ? 'Finding the movie in Radarr...' : m === null ? '' : [m.hasFile ? `Radarr has ${m.file || 'a file'}` : 'Radarr has no file yet', m.profile ? `profile: ${m.profile}` : '', m.monitored ? 'monitored' : 'not monitored'].filter(Boolean).join(' · '))),
-        h('button', { class: 'btn', type: 'button', onclick: close }, 'Close'));
+      // the status line: what MMLM and Radarr are doing right now, so a wait never looks like nothing is happening
+      const secs = Math.round((Date.now() - st.t0) / 1000);
+      const line = st.err ? '' : m === undefined ? `Radarr is searching its indexers for this movie... ${secs} s (the same search as Radarr's Interactive Search; slow indexers make it slow)`
+        : st.busy ? `Sending ${st.pending ? st.pending.title : 'the release'} to Radarr...`
+        : st.cached >= 0 ? `These are the results from ${st.cached < 60 ? 'under a minute' : Math.round(st.cached / 60) + ' min'} ago (kept 25 minutes).` : '';
+      head.replaceChildren(h('div', null, h('h2', null, `Search Radarr: ${name}`),
+        h('small', null, m === undefined || m === null ? '' : [m.hasFile ? `Radarr has ${m.file || 'a file'}` : 'Radarr has no file yet', m.profile ? `profile: ${m.profile}` : '', m.monitored ? 'monitored' : 'not monitored'].filter(Boolean).join(' · ')),
+        line ? h('div', { class: `rd-status${m === undefined || st.busy ? ' on' : ''}`, role: 'status' }, line) : null),
+        h('div', { class: 'rd-btns' }, m !== undefined && !st.busy ? h('button', { class: 'btn', type: 'button', title: "Ask Radarr's indexers again", onclick: () => start(true) }, 'Search again') : null,
+          h('button', { class: 'btn', type: 'button', onclick: close }, 'Close')));
     };
     const rows = () => {
       let list = st.rel.filter((x) => !(st.hideRej && x.rejected));
@@ -47,13 +55,13 @@ export function openRadarr(r, toast = S.toast) {
     const send = (x) => {
       if (st.busy) return;
       st.busy = true; st.confirm = ''; paint();
-      bridge.request('radarr.grab', { rid: r.Rid, guid: x.guid, indexerId: x.indexerId }).catch((e) => { st.busy = false; toast(e.message); paint(); });
+      bridge.request('radarr.grab', { rid: r.Rid, guid: x.guid, indexerId: x.indexerId, title: name }).catch((e) => { st.busy = false; toast(e.message); paint(); });
       st.pending = x;
     };
     const paint = () => {
       status();
       if (st.err) { tools.replaceChildren(); body.replaceChildren(h('div', { class: 'state' }, h('p', null, st.err), h('button', { class: 'btn', type: 'button', onclick: start }, 'Try again'))); return; }
-      if (st.movie === undefined) { tools.replaceChildren(); body.replaceChildren(h('div', { class: 'state' }, h('p', null, `Radarr is asking its indexers... ${Math.round((Date.now() - st.t0) / 1000)} s`), h('small', null, 'This is the same search as Radarr\'s Interactive Search, and can take a minute or two.'))); return; }
+      if (st.movie === undefined) { tools.replaceChildren(); body.replaceChildren(h('div', { class: 'rd-wait' }, h('div', { class: 'rd-bar' }, h('i')))); return; }
       if (st.movie === null) { tools.replaceChildren(); body.replaceChildren(h('div', { class: 'state' }, h('p', null, 'Radarr does not have this movie.'), h('small', null, 'Add it in Radarr first, then search again here.'))); return; }
       const list = rows(), nRej = st.rel.filter((x) => x.rejected).length;
       tools.replaceChildren(
@@ -79,14 +87,15 @@ export function openRadarr(r, toast = S.toast) {
       };
       body.replaceChildren(h('div', { class: 'rd-wrap' }, h('table', { class: 'tbl rd-tbl' }, h('thead', null, h('tr', null, h('th', null, ''), ...COLS.map(th), h('th', null, ''))), h('tbody', null, ...list.map(tr)))));
     };
-    const start = () => {
-      st.movie = undefined; st.rel = []; st.err = ''; st.t0 = Date.now(); paint();
-      clearInterval(timer); timer = setInterval(() => { if (st.movie === undefined && !st.err) paint(); else clearInterval(timer); }, 1000);
-      bridge.request('radarr.search', { rid: r.Rid, tmdb: r.TMDBID || '', imdb: r.IMDBID || '' }).catch((e) => { st.err = e.message; paint(); });
+    const start = (refresh) => {
+      st.movie = undefined; st.rel = []; st.err = ''; st.cached = -1; st.t0 = Date.now(); paint();
+      clearInterval(timer); timer = setInterval(() => { if (st.movie === undefined && !st.err) status(); else clearInterval(timer); }, 1000);
+      bridge.request('radarr.search', { rid: r.Rid, tmdb: r.TMDBID || '', imdb: r.IMDBID || '', title: name, refresh: !!refresh }).catch((e) => { st.err = e.message; paint(); });
     };
     offEv = bridge.on('radarr', (d) => {
       if (d.rid !== r.Rid) return;
       if (d.op === 'search') {
+        st.cached = d.cachedSecs ?? -1;
         if (!d.ok) st.err = d.error; else { st.movie = d.movie || null; st.rel = (d.releases || []).map((x) => ({ ...x, languages: x.languages || [], customFormats: x.customFormats || [], rejections: x.rejections || [] })); }
         paint();
       }
@@ -95,10 +104,14 @@ export function openRadarr(r, toast = S.toast) {
         const x = st.pending; st.pending = null;
         if (d.ok && x) { st.sent.add(x.guid); toast(`Sent to Radarr: ${x.title}. Radarr will download and import it.`); }
         else toast(`Radarr did not take it: ${d.error}`);
-        paintTable();
+        paint();
       }
     });
     start();
     return h('div', { class: 'rd' }, head, tools, body);
-  }, 'rd-host', () => { offEv?.(); clearInterval(timer); });
+  }, 'rd-host', () => {
+    offEv?.(); clearInterval(timer);
+    // closing while Radarr is still searching: stop waiting for it, so the next search is not held up
+    if (st.movie === undefined && !st.err) bridge.request('radarr.cancel', { rid: r.Rid }).catch(() => {});
+  });
 }

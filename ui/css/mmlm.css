@@ -893,3 +893,13 @@ body.dragging { cursor: ew-resize; user-select: none; }
 .rd-ok { color: var(--good); font-weight: 700; } .rd-rej { color: var(--warn); cursor: help; font-weight: 700; }
 .rd-sent { color: var(--good); font-weight: 600; }
 .rd-tbl .btn { padding: 4px 10px; font-size: 12px; }
+.rd-btns { display: flex; gap: 8px; }
+.rd-status { margin-top: 6px; font-size: 12.5px; color: var(--muted); }
+.rd-status.on { color: var(--accent); }
+.rd-wait { padding: 28px 4px; }
+.rd-bar { height: 4px; border-radius: 2px; background: var(--surface2); overflow: hidden; position: relative; }
+.rd-bar i { position: absolute; inset: 0 auto 0 0; width: 30%; background: var(--accent); border-radius: 2px; animation: rd-slide 1.4s ease-in-out infinite; }
+@keyframes rd-slide { 0% { left: -30%; } 100% { left: 100%; } }
+@media (prefers-reduced-motion: reduce) { .rd-bar i { animation: none; width: 100%; opacity: .5; } }
+.radarr-status { position: fixed; left: 16px; bottom: 16px; z-index: 61; max-width: min(560px, 80vw); padding: 7px 12px; border-radius: 999px; font-size: 12.5px; background: var(--surface); color: var(--text); border: 1px solid var(--line); box-shadow: var(--shadow); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.radarr-status[hidden] { display: none; }

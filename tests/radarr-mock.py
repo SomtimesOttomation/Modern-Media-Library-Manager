@@ -1,6 +1,6 @@
 # A stand-in for a Radarr v3 server, for tests\page-e2e.js and tests\Test-MmlmRadarr.ps1. Port 7879, API key below.
 # Knows one movie (TMDB 101, a 1080p copy) and answers an interactive search with four releases, one of them rejected.
-import http.server, json, urllib.parse
+import http.server, json, urllib.parse, time
 KEY = 'abcdef0123456789abcdef0123456789'
 GRABS = []
 REL = [
@@ -34,6 +34,7 @@ class H(http.server.BaseHTTPRequestHandler):
         if u.path == '/api/v3/movie': return self.reply(200, [MOVIE] if q.get('tmdbId', [''])[0] == '101' else [])
         if u.path == '/api/v3/movie/lookup/imdb': return self.reply(200, {'tmdbId': 101}) if q.get('imdbId', [''])[0] == 'tt0000101' else self.reply(404, {'message': 'NotFound'})
         if u.path == '/api/v3/qualityprofile/4': return self.reply(200, {'id': 4, 'name': 'UHD Bluray + WEB'})
+        if u.path == '/api/v3/release': time.sleep(2)   # indexers are slow: lets tests see the wait, the status and closing early
         if u.path == '/api/v3/release': return self.reply(200, REL if q.get('movieId', [''])[0] == '7' else [])
         return self.reply(404, {'message': 'NotFound'})
     def do_POST(self):

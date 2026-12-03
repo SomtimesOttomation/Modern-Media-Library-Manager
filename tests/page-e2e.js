@@ -101,7 +101,13 @@ async function run() {
   await page.click('.settings-body button:has-text("Test")'); await page.waitForSelector('text=Connected to Radarr', { timeout: 15000 }).catch(() => {});
   check(await page.isVisible('text=Connected to Radarr 5.14'), 'Connectors: Radarr saves and tests');
   await page.click('.settings-host button:has-text("Done")'); await page.waitForTimeout(200);
-  await page.evaluate(async () => { const m = await import('/js/views/radarr.js'); m.openRadarr({ Rid: 'p:radarr-test', Title: 'Movie', Year: 2015, TMDBID: '101' }); });
+  const openRd = () => page.evaluate(async () => { const m = await import('/js/views/radarr.js'); m.openRadarr({ Rid: 'p:radarr-test', Title: 'Movie', Year: 2015, TMDBID: '101' }); });
+  // close while Radarr is still searching, then search again at once: no "busy" refusal
+  await openRd(); await page.waitForTimeout(600);
+  check(await page.isVisible('.rd-status:has-text("searching its indexers")') && await page.isVisible('.radarr-status:has-text("searching for Movie (2015)")'), 'Search Radarr: the wait says what Radarr is doing, in the window and bottom-left');
+  await page.click('.rd-head button:has-text("Close")'); await page.waitForTimeout(400);
+  await openRd(); await page.waitForTimeout(300);
+  check(!(await page.isVisible('text=still searching')), 'Search Radarr: closing a search early frees it for the next one');
   await page.waitForSelector('.rd-tbl tbody tr', { timeout: 20000 }).catch(() => {});
   check((await page.$$('.rd-tbl tbody tr')).length === 4 && await page.isVisible('.rd-head >> text=Radarr has Bluray-1080p'), 'Search Radarr: the interactive search lists the releases and Radarr\'s copy');
   await page.screenshot({ path: path.join(outDir, 'e2e-radarr.png') });
@@ -112,6 +118,9 @@ async function run() {
   await page.waitForSelector('.rd-sent', { timeout: 15000 }).catch(() => {});
   const grabs = await (await fetch('http://127.0.0.1:7879/test/grabs')).json();
   check(await page.isVisible('.rd-sent') && grabs.some((g) => g.guid === 'g-2160-remux' && g.indexerId === 1), 'Search Radarr: the picked release is sent to Radarr (guid and indexer)');
+  await page.click('.rd-head button:has-text("Close")'); await page.waitForTimeout(200);
+  await openRd(); await page.waitForSelector('.rd-tbl tbody tr', { timeout: 3000 }).catch(() => {});
+  check(await page.isVisible('.rd-status:has-text("results from")') || (await page.$$('.rd-tbl tbody tr')).length === 4, 'Search Radarr: opening it again shows the last search at once');
   await page.click('.rd-head button:has-text("Close")'); await page.waitForTimeout(200);
   // Glass: only inside DashLauncher with glass on; the page goes transparent, posters stay solid
   const glass = await page.evaluate(async () => {

@@ -28,6 +28,21 @@ export function toast(msg, action, opts = {}) {
 }
 S.setToast(toast);
 
+// Radarr's jobs (Search Radarr, sending a release), shown bottom-left while any is running, with what it is doing
+{
+  let jobs = [], at = 0, tick = 0;
+  const pill = h('div', { class: 'radarr-status', role: 'status', hidden: true });
+  document.body.append(pill);
+  const draw = () => {
+    if (!jobs.length) { pill.hidden = true; clearInterval(tick); tick = 0; return; }
+    const k = Math.round((Date.now() - at) / 1000);
+    pill.textContent = 'Radarr: ' + jobs.map((j) => (j.op === 'search' ? `searching for ${j.title || 'a movie'}` : j.op === 'grab' ? `sending a release${j.title ? ' for ' + j.title : ''}` : 'testing the connection') + ` \u00b7 ${j.secs + k} s`).join('; ');
+    pill.hidden = false;
+    if (!tick) tick = setInterval(draw, 1000);
+  };
+  bridge.on('radarrjobs', (d) => { jobs = (d && d.jobs) || []; at = Date.now(); draw(); });
+}
+
 export function currentTab() {
   const name = location.hash.replace(/^#\/?/, '').split('/')[0];
   if (name === 'tv') return 'tv';

@@ -27,7 +27,7 @@ export function openRadarr(r, toast = S.toast) {
   if (!S.radarrReady()) { toast('Add your Radarr server in Settings > Connectors first.'); return; }
   const st = { movie: undefined, rel: [], sort: '', rev: false, hideRej: false, filter: '', sent: new Set(), busy: false, err: '', t0: Date.now(), confirm: '', cached: -1 };
   const name = `${r.Title}${r.Year > 0 ? ` (${r.Year})` : ''}`;
-  let offEv = null, timer = 0;
+  let offEv = null, timer = 0, sizeObs = null, offResize = null;
   overlay((close) => {
     const head = h('div', { class: 'rd-head' }), tools = h('div', { class: 'rd-tools' }), body = h('div', { class: 'rd-body' });
     const status = () => {
@@ -108,9 +108,22 @@ export function openRadarr(r, toast = S.toast) {
       }
     });
     start();
-    return h('div', { class: 'rd' }, head, tools, body);
+    const box = h('div', { class: 'rd' }, head, tools, body);
+    // the window's width follows the poster view's (full, a preset or your custom width): 75% of a narrow view, easing
+    // to 55% of a very wide one, never narrower than 900 px nor wider than the window
+    const frame = document.getElementById('frame');
+    const fit = () => {
+      const host = box.closest('.rd-host'); if (!host) return;
+      const pv = (frame && frame.getBoundingClientRect().width) || window.innerWidth, max = window.innerWidth - 32;
+      const pct = 0.75 - 0.20 * Math.min(1, Math.max(0, (pv - 1400) / 1400));
+      host.style.width = Math.round(Math.min(max, Math.max(Math.min(900, max), pv * pct))) + 'px';
+    };
+    sizeObs = new ResizeObserver(fit); if (frame) sizeObs.observe(frame);
+    window.addEventListener('resize', fit); offResize = () => window.removeEventListener('resize', fit);
+    requestAnimationFrame(fit);
+    return box;
   }, 'rd-host', () => {
-    offEv?.(); clearInterval(timer);
+    offEv?.(); clearInterval(timer); sizeObs?.disconnect(); offResize?.();
     // closing while Radarr is still searching: stop waiting for it, so the next search is not held up
     if (st.movie === undefined && !st.err) bridge.request('radarr.cancel', { rid: r.Rid }).catch(() => {});
   });

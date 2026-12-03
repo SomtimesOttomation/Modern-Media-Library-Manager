@@ -871,3 +871,25 @@ body.dragging { cursor: ew-resize; user-select: none; }
 .ig-or i { height: 24px; background: #221d12; border-radius: 6px; overflow: hidden; display: flex; }
 .ig-or i b { display: block; height: 100%; border-right: 2px solid #0d0c09; }
 .ig-p { display: grid; grid-template-rows: auto 1fr; background: #0c0d12; }
+
+/* ---- Search Radarr (views/radarr.js): Radarr's interactive search for one movie ---- */
+.sheet .xp.xr { left: 244px; }
+.card.modal.rd-host { width: min(1240px, 100%); max-height: calc(100vh - 32px); overflow: auto; }
+.rd { display: grid; gap: 12px; min-width: 0; }
+.rd-head { display: flex; justify-content: space-between; align-items: start; gap: 12px; }
+.rd-head h2 { margin: 0 0 2px; font-size: 18px; }
+.rd-tools { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; font-size: 13px; }
+.rd-tools input[type=search] { flex: 1 1 260px; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface2); color: var(--text); font: inherit; }
+.rd-count { margin-left: auto; }
+.rd-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; }
+.rd-tbl { font-size: 12.5px; }
+.rd-tbl th { position: sticky; top: 0; background: var(--surface2); cursor: pointer; white-space: nowrap; user-select: none; text-align: left; padding: 7px 8px; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.rd-tbl th.on { color: var(--text); }
+.rd-tbl td { text-align: left; padding: 6px 8px; border-top: 1px solid var(--line); white-space: nowrap; vertical-align: middle; }
+.rd-tbl td.c-title { white-space: normal; min-width: 280px; max-width: 460px; word-break: break-word; }
+.rd-tbl td.c-protocol { text-transform: capitalize; }
+.rd-tbl tr.rej td { color: var(--muted); }
+.rd-tbl tr.rej td.c-title { text-decoration: none; }
+.rd-ok { color: var(--good); font-weight: 700; } .rd-rej { color: var(--warn); cursor: help; font-weight: 700; }
+.rd-sent { color: var(--good); font-weight: 600; }
+.rd-tbl .btn { padding: 4px 10px; font-size: 12px; }

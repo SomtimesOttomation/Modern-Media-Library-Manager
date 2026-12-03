@@ -124,6 +124,42 @@ function plexTab(repaint) {
   ];
 }
 
+// Connectors: other apps on your own network that MMLM can hand work to. Radarr now (movies); Sonarr later.
+function connectorsTab(repaint) {
+  const r = (S.state.plex && S.state.plex.radarr) || {};
+  const url = h('input', { type: 'text', value: r.url || '', placeholder: 'http://radarr-server:7878', spellcheck: 'false', 'aria-label': 'Radarr address' });
+  const key = h('input', { type: 'password', value: '', placeholder: r.hasKey ? 'saved (type a new one to replace it)' : 'the API key from Radarr', autocomplete: 'off', 'aria-label': 'Radarr API key' });
+  const msg = h('small', null, '');
+  const save = h('button', { class: 'btn primary', type: 'button', onclick: async () => {
+    save.disabled = true; msg.textContent = 'Saving...';
+    try { await S.saveRadarr(url.value.trim(), key.value.trim()); key.value = ''; msg.textContent = 'Saved.'; repaint(); }
+    catch (e) { msg.textContent = e.message; }
+    save.disabled = false;
+  } }, 'Save');
+  const out = h('small', { class: 'srv-test' });
+  const test = h('button', { class: 'btn', type: 'button', disabled: S.state.halted ? true : null, onclick: async () => {
+    test.disabled = true; out.textContent = 'Asking Radarr...';
+    const off = bridge.on('radarr', (d) => {
+      if (d.op !== 'test') return;
+      off?.(); test.disabled = false;
+      out.textContent = d.ok ? `Connected to ${d.info.name}${d.info.version ? ' ' + d.info.version : ''}.` : d.error;
+    });
+    try { await bridge.request('radarr.test'); } catch (e) { off?.(); test.disabled = false; out.textContent = e.message; }
+  } }, 'Test');
+  return [
+    h('p', null, h('small', null, 'Apps on your own network that MMLM can hand work to. Nothing is contacted until you ask (Test, or Search Radarr on a movie\'s card). Keys are stored encrypted for your Windows account.')),
+    hr(),
+    h('p', null, h('b', null, 'Radarr '), h('small', null, 'Movies. The API key is in Radarr: Settings > General > Security > API Key.')),
+    h('div', { class: 'form-row' }, h('label', null, 'Server address'), url),
+    h('div', { class: 'form-row' }, h('label', null, 'API key'), key),
+    h('p', null, save, ' ', msg),
+    r.url && r.hasKey ? h('p', null, test, ' ', out) : null,
+    h('p', null, h('small', null, 'With Radarr set up, a movie\'s card has Search Radarr next to Fetch info: it runs Radarr\'s interactive search for that movie, and the release you pick is sent to Radarr to download.')),
+    hr(),
+    h('p', null, h('b', null, 'Sonarr '), h('small', null, 'TV Shows. Coming later.')),
+  ];
+}
+
 // How long each stage of the last scan took, to copy into a message when a scan feels slow.
 function timingRow() {
   const out = h('pre', { class: 'scan-times', hidden: true });
@@ -405,7 +441,7 @@ export function openSettings(tab, onClose) {
     const tabs = h('div', { class: 'seg settings-tabs', role: 'tablist', 'aria-label': 'Settings sections' });
     const paint = () => {
       if (settingsTab === 'fun' && !S.state.settings.cmpFun) settingsTab = 'compare';
-      const list = [['general', 'General'], ['plex', 'Servers'], ['data', 'Data'], ['artwork', 'Artwork'], ['compare', 'Compare'], ['doctor', 'PlexDoctor']];
+      const list = [['general', 'General'], ['plex', 'Servers'], ['connectors', 'Connectors'], ['data', 'Data'], ['artwork', 'Artwork'], ['compare', 'Compare'], ['doctor', 'PlexDoctor']];
       if (S.state.settings.cmpFun) list.push(['fun', 'Versus']);
       if (settingsTab === 'fun') stopTabGlow();                  // seen: the Versus tab goes back to white
       const hot = tabGlowLeft();
@@ -413,7 +449,7 @@ export function openSettings(tab, onClose) {
       tabs.replaceChildren(...list.map(([k, label]) => h('button', {
         type: 'button', role: 'tab', 'aria-selected': settingsTab === k ? 'true' : 'false', class: `${settingsTab === k ? 'active' : ''}${k === 'fun' && hot > 0 ? ' tab-hot' : ''}`,
         onclick: () => { settingsTab = k; try { localStorage.setItem(TAB_KEY, k); } catch (e) { /* ignore */ } paint(); } }, label)));
-      body.replaceChildren(...(settingsTab === 'plex' ? plexTab(paint) : settingsTab === 'data' ? dataTab() : settingsTab === 'artwork' ? artworkTab(paint) : settingsTab === 'doctor' ? doctorTab(paint) : settingsTab === 'fun' ? funTab(paint) : settingsTab === 'compare' ? compareTab(paint) : generalTab(close, paint)));
+      body.replaceChildren(...(settingsTab === 'plex' ? plexTab(paint) : settingsTab === 'connectors' ? connectorsTab(paint) : settingsTab === 'data' ? dataTab() : settingsTab === 'artwork' ? artworkTab(paint) : settingsTab === 'doctor' ? doctorTab(paint) : settingsTab === 'fun' ? funTab(paint) : settingsTab === 'compare' ? compareTab(paint) : generalTab(close, paint)));
     };
     paint();
     return h('div', null, h('h2', null, 'Settings'), tabs, body,

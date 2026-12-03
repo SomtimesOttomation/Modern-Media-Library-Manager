@@ -59,6 +59,7 @@ function links(r) {
 }
 // Fetch info for just this movie (Tools > Fetch info, narrowed to it); not for TV episodes
 const FETCH_BTN = '<button class="xp xf" type="button" data-fetch="1" title="Look up ratings, Metacritic and box office for this movie"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9M13.5 2.5v3h-3"/></svg><span>Fetch info</span></button>';
+const RADARR_BTN = '<button class="xp xr" type="button" data-radarr="1" title="Radarr\'s interactive search for this movie: pick a release and Radarr downloads it"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="7" r="4.5"/><path d="M10.4 10.4 14 14"/></svg><span>Search Radarr</span></button>';
 const EXPORT_BTN = '<button class="xp" type="button" data-export="1" title="Save this card as a picture in Pictures\\Modern Media Library Manager"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v8M4.5 6.8 8 10.3l3.5-3.5M2.5 13.5h11"/></svg><span>Save as picture</span></button>';
 
 function titleSheet(r) {
@@ -70,7 +71,7 @@ function titleSheet(r) {
   const art = artUrl(r);
   // an episode keeps its own title as text; the show's logo goes above it in place of the show name
   const head = r.Show ? (S.state.settings.artLogo && r.Logo ? `<div class="eyebrow logo-row">${logoOrTitle(r, r.Show, 'span')}</div>${ep}` : ep) + `<h2>${esc(String(r.Title).replace(/^.* - S\d+E\d+ - /, ''))}</h2>` : logoOrTitle(r, r.Title);
-  return `<div class="sheet${art ? ' has-art' : ''}"${art ? ` style="--art:url('${esc(art)}')"` : ''}>${EXPORT_BTN}${!r.Show && r.Rid ? FETCH_BTN : ''}<button class="x" type="button" data-close="1" aria-label="Close">✕</button>
+  return `<div class="sheet${art ? ' has-art' : ''}"${art ? ` style="--art:url('${esc(art)}')"` : ''}>${EXPORT_BTN}${!r.Show && r.Rid ? FETCH_BTN : ''}${!r.Show && r.Rid && (r.TMDBID || r.IMDBID) && S.radarrReady() ? RADARR_BTN : ''}<button class="x" type="button" data-close="1" aria-label="Close">✕</button>
     <div class="pcol"><div class="pimg">${posterHtml(r)}</div>${scoreCards(r)}</div>
     <div>
       ${head}
@@ -168,7 +169,7 @@ async function exportCard(sheet, btn, r, toast) {
     const W = Math.ceil(sheet.getBoundingClientRect().width);
     const clone = sheet.cloneNode(true);
     inlineStyles(sheet, clone);
-    clone.querySelectorAll('.x,.xp,.xf').forEach((n) => n.remove());
+    clone.querySelectorAll('.x,.xp,.xf,.xr').forEach((n) => n.remove());
     let note = '';
     for (const im of [...clone.querySelectorAll('img')]) {
       const d = await imageAsDataUrl(im.getAttribute('src'));
@@ -209,8 +210,9 @@ export function openCard(r, toast, back) {
       put();
     }
     box.addEventListener('click', (e) => {
-      const t = e.target.closest('[data-close],[data-export],[data-fetch],[data-url],[data-addcol],[data-alldet],[data-ig]');
+      const t = e.target.closest('[data-close],[data-export],[data-fetch],[data-url],[data-addcol],[data-alldet],[data-ig],[data-radarr]');
       if (!t) return;
+      if (t.dataset.radarr) { import('./radarr.js').then((m) => m.openRadarr(r, toast)); return; }
       if (t.dataset.ig) { import('./infographic.js').then((m) => m.openInfographic({ kind: 'movie', r }, toast)); return; }
       if (t.dataset.fetch) { import('./tools.js').then((m) => m.fetchDialog('movies', [r.Rid])); return; }
       if (t.dataset.alldet) {

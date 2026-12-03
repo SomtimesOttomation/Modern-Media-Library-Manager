@@ -94,6 +94,25 @@ async function run() {
   check(await page.isVisible('.sortmenu button:has-text("Resolution")') && await page.isVisible('.sortmenu button:has-text("HDR")'), 'TV Sort By has Resolution and HDR');
   await page.click('.sortmenu button:has-text("Resolution")'); await page.waitForTimeout(300);
   await page.fill('#psearch', ''); await page.waitForTimeout(500);
+  // Radarr (Settings > Connectors; Search Radarr), against tests\radarr-mock.py on port 7879
+  await page.click('#btn-settings'); await page.click('.settings-tabs button:has-text("Connectors")'); await page.waitForTimeout(200);
+  await page.fill('input[aria-label="Radarr address"]', 'http://127.0.0.1:7879'); await page.fill('input[aria-label="Radarr API key"]', 'abcdef0123456789abcdef0123456789');
+  await page.click('.settings-body button:has-text("Save")'); await page.waitForTimeout(500);
+  await page.click('.settings-body button:has-text("Test")'); await page.waitForSelector('text=Connected to Radarr', { timeout: 15000 }).catch(() => {});
+  check(await page.isVisible('text=Connected to Radarr 5.14'), 'Connectors: Radarr saves and tests');
+  await page.click('.settings-host button:has-text("Done")'); await page.waitForTimeout(200);
+  await page.evaluate(async () => { const m = await import('/js/views/radarr.js'); m.openRadarr({ Rid: 'p:radarr-test', Title: 'Movie', Year: 2015, TMDBID: '101' }); });
+  await page.waitForSelector('.rd-tbl tbody tr', { timeout: 20000 }).catch(() => {});
+  check((await page.$$('.rd-tbl tbody tr')).length === 4 && await page.isVisible('.rd-head >> text=Radarr has Bluray-1080p'), 'Search Radarr: the interactive search lists the releases and Radarr\'s copy');
+  await page.screenshot({ path: path.join(outDir, 'e2e-radarr.png') });
+  check((await page.$$('.rd-tbl .rd-rej')).length === 2, 'Search Radarr: rejected releases are marked, with Radarr\'s reasons');
+  await page.click('label:has-text("Radarr rejected") input'); await page.waitForTimeout(150);
+  check((await page.$$('.rd-tbl tbody tr')).length === 2, 'Search Radarr: hide the rejected releases');
+  await page.click('.rd-tbl tbody tr >> nth=0 >> button:has-text("Download")'); await page.click('.rd-tbl tbody tr >> nth=0 >> button:has-text("Send to Radarr?")');
+  await page.waitForSelector('.rd-sent', { timeout: 15000 }).catch(() => {});
+  const grabs = await (await fetch('http://127.0.0.1:7879/test/grabs')).json();
+  check(await page.isVisible('.rd-sent') && grabs.some((g) => g.guid === 'g-2160-remux' && g.indexerId === 1), 'Search Radarr: the picked release is sent to Radarr (guid and indexer)');
+  await page.click('.rd-head button:has-text("Close")'); await page.waitForTimeout(200);
   // Glass: only inside DashLauncher with glass on; the page goes transparent, posters stay solid
   const glass = await page.evaluate(async () => {
     const S = await import('/js/store.js'), de = document.documentElement, out = {};

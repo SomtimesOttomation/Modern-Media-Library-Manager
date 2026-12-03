@@ -39,7 +39,10 @@ function Invoke-MmlmRadarr {
         $text = $sr.ReadToEnd(); $sr.Dispose()
         Add-MmlmTraffic -Bytes ([Text.Encoding]::UTF8.GetByteCount($text))
         if (-not $text) { return $null }
-        $text | ConvertFrom-Json
+        # Windows PowerShell 5.1 hands back a JSON list as ONE object (the whole array); writing it out from a variable
+        # unrolls it, so callers get one item per release / movie on 5.1 and on 7 alike
+        $o = ConvertFrom-Json -InputObject $text
+        if ($o -is [array]) { foreach ($i in $o) { $i } } else { $o }
     }
     catch [Net.WebException] {
         Add-MmlmTraffic -Failed

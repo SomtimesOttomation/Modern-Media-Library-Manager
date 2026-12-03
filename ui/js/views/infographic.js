@@ -6,7 +6,7 @@ import * as S from '../store.js';
 import { h } from '../util.js';
 import { esc, num, fmtMoney, fmtSize, dedupe } from '../common.js';
 import { overlay } from './settings.js';
-import { blobToDataUrl, loadImage, imageAsDataUrl, inlineStyles } from './card.js';
+import { blobToDataUrl, loadImage, imageAsDataUrl, inlineStyles, inlineBackgrounds, savedToast } from './card.js';
 
 // ---- the layouts, by where they are opened from ----
 const LAYOUTS = {
@@ -256,6 +256,7 @@ async function savePng(node, name) {
   const W = node.offsetWidth, H = node.offsetHeight, clone = node.cloneNode(true);
   inlineStyles(node, clone);
   for (const im of [...clone.querySelectorAll('img')]) { const d = await imageAsDataUrl(im.getAttribute('src')); if (d) im.setAttribute('src', d); else im.remove(); }
+  await inlineBackgrounds(clone);
   clone.style.transform = 'none';
   const xml = new XMLSerializer().serializeToString(clone);
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><foreignObject x="0" y="0" width="${W}" height="${H}">${xml}</foreignObject></svg>`;
@@ -283,7 +284,7 @@ export function openInfographic(ctx, toast = S.toast || (() => {})) {
     const saveBtn = h('button', { class: 'btn primary', type: 'button', onclick: async () => {
       const node = stage.querySelector('.ig'); if (!node || saveBtn.disabled) return;
       saveBtn.disabled = true; saveBtn.textContent = 'Saving...';
-      try { toast('Saved: ' + await savePng(node, `${title()} - ${list.find((l) => l[0] === st.lay)[1]}`)); } catch (e) { toast('Could not save the picture: ' + e.message); }
+      try { savedToast(toast, await savePng(node, `${title()} - ${list.find((l) => l[0] === st.lay)[1]}`)); } catch (e) { toast('Could not save the picture: ' + e.message); }
       saveBtn.disabled = false; saveBtn.textContent = 'Save as picture';
     } }, 'Save as picture');
     const title = () => (ctx.kind === 'movie' ? (['M', 'N'].includes(st.lay) ? st.actor : ctx.r.Title) : ctx.kind === 'pair' ? `${ctx.a.Title} vs ${ctx.b.Title}` : ctx.kind === 'collection' ? ctx.name : st.lay === 'O' ? `Top-grossing actors ${st.year}` : 'Library');

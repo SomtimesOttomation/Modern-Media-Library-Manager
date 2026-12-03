@@ -257,6 +257,7 @@ export async function resumeTraffic() { await bridge.request('traffic.resume'); 
 export const keysInfo = () => bridge.request('keys.get');
 export const saveKeys = (tmdb, omdb) => bridge.request('keys.set', { tmdb, omdb });
 export const openUrl = (url) => bridge.request('open.url', { url });
+export const showPicture = (path) => bridge.request('picture.show', { path });
 export const savePicture = (name, png) => bridge.request('picture.save', { name, png }, 60000);
 
 // MediaInfo brightness (Compare): rid -> [max, average, failed]; read from files on this PC, never fetched online

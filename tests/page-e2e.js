@@ -70,6 +70,14 @@ async function run() {
   await page.click('.ig-lays button:has-text("Stat sheet")'); await page.waitForTimeout(150);
   await page.click('.ig-top button:has-text("Save as picture")'); await page.waitForTimeout(2500);
   check(await page.isVisible('text=Saved:'), 'Infographic: Save as picture saves a PNG');
+  check(await page.isVisible('.toast.toast-click:has-text("click to show in folder")'), 'Saved message can be clicked to show the picture in its folder');
+  check(await page.evaluate(async () => {
+    // a same-origin picture standing in for the card's artwork (the cache server's pictures are another origin here)
+    const C = await import('/js/views/card.js'), cv = document.createElement('canvas'); cv.width = 2400; cv.height = 1350; cv.getContext('2d').fillRect(0, 0, 50, 50);
+    const url = URL.createObjectURL(await new Promise((ok) => cv.toBlob(ok, 'image/png')));
+    const d = document.createElement('div'); d.style.backgroundImage = `linear-gradient(red, blue), url("${url}")`;
+    await C.inlineBackgrounds(d); return /url\("data:image/.test(d.style.backgroundImage) && /linear-gradient/.test(d.style.backgroundImage);
+  }), 'Save as picture: background artwork is put into the picture');
   await page.screenshot({ path: path.join(outDir, 'e2e-infographic.png') });
   await page.click('.ig-top button:has-text("Close")'); await page.waitForTimeout(200);
   await page.click('#nav a[data-route="tv"]');

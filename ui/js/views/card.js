@@ -131,10 +131,28 @@ function showSheet(name, eps) {
    sent to the backend as a PNG, which saves it in Pictures\Modern Media Library Manager. */
 export const blobToDataUrl = (b) => new Promise((ok, no) => { const f = new FileReader(); f.onload = () => ok(f.result); f.onerror = () => no(f.error); f.readAsDataURL(b); });
 export const loadImage = (src) => new Promise((ok, no) => { const im = new Image(); im.onload = () => ok(im); im.onerror = () => no(new Error('image')); im.src = src; });
-export async function imageAsDataUrl(src) {
+export async function imageAsDataUrl(src, maxW = 0) {
   if (!src) return null;
   if (/^data:/i.test(src)) return src;
-  try { const im = await loadImage(src), c = document.createElement('canvas'); c.width = im.naturalWidth; c.height = im.naturalHeight; c.getContext('2d').drawImage(im, 0, 0); return c.toDataURL('image/jpeg', 0.92); } catch (e) { return null; }
+  try { const im = await loadImage(src), k = maxW && im.naturalWidth > maxW ? maxW / im.naturalWidth : 1, c = document.createElement('canvas'); c.width = Math.round(im.naturalWidth * k); c.height = Math.round(im.naturalHeight * k); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', 0.9); } catch (e) { return null; }
+}
+// background pictures (the card's artwork) are web addresses the picture cannot load: put them in as data
+export async function inlineBackgrounds(root) {
+  for (const n of [root, ...root.querySelectorAll('*')]) {
+    const bg = n.style.backgroundImage;
+    if (!bg || !/url\(/.test(bg)) continue;
+    let out = bg;
+    for (const m of bg.matchAll(/url\(["']?([^"')]+)["']?\)/g)) {
+      if (m[1].startsWith('data:')) continue;
+      const d = await imageAsDataUrl(m[1], 1920);   // a 4K backdrop is scaled down, or the picture can come out without it
+      out = out.replace(m[0], d ? `url("${d}")` : 'none');
+    }
+    n.style.backgroundImage = out;
+  }
+}
+// "Saved: <path>" that stays 5 seconds; click it to open the folder with the picture selected
+export function savedToast(toast, path, note = '') {
+  toast(`Saved${note}: ${path} (click to show in folder)`, null, { ms: 5000, title: 'Show in folder', onClick: () => S.showPicture(path).catch((e) => toast('Could not open the folder: ' + e.message)) });
 }
 export function inlineStyles(src, dst) {
   const cs = getComputedStyle(src); let t = '';
@@ -156,6 +174,7 @@ async function exportCard(sheet, btn, r, toast) {
       const d = await imageAsDataUrl(im.getAttribute('src'));
       if (d) im.setAttribute('src', d); else { im.remove(); note = ' (without the poster)'; }
     }
+    await inlineBackgrounds(clone);
     clone.style.cssText += ';width:' + W + 'px;height:auto;max-height:none;overflow:visible;position:relative;margin:0;';
     const host = document.createElement('div');
     host.style.cssText = 'position:fixed;left:-30000px;top:0;visibility:hidden;pointer-events:none';
@@ -172,7 +191,7 @@ async function exportCard(sheet, btn, r, toast) {
     const data = await blobToDataUrl(blob);
     const name = (r.Title + (r.Year > 0 ? ` (${r.Year})` : '')).replace(/[\\/:*?"<>|]+/g, '_').trim();
     const path = await S.savePicture(name, data.slice(data.indexOf(',') + 1));
-    toast(`Saved${note}: ${path}`);
+    savedToast(toast, path, note);
   } catch (e) { toast(`Could not save the picture: ${e.message}`); }
   label.textContent = idle; btn.disabled = false;
 }

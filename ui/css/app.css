@@ -202,6 +202,7 @@ table.tbl { width: 100%; border-collapse: collapse; font-variant-numeric: tabula
 .overlay { position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,.45); display: grid; place-items: center; padding: 20px; }
 .modal { width: min(560px, 100%); max-height: 86vh; overflow: auto; padding: 20px; }
 .modal h2 { margin-bottom: 14px; }
+.toast-click { cursor: pointer; } .toast-click:hover { outline: 2px solid var(--accent); outline-offset: 1px; }
 .toasts { position: fixed; bottom: 18px; right: 18px; z-index: 60; display: grid; gap: 8px; }
 .toast { padding: 10px 14px; border-radius: 10px; background: var(--text); color: var(--bg); box-shadow: var(--shadow); }
 

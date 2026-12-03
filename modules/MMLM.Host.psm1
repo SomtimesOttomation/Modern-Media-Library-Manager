@@ -1169,6 +1169,15 @@ function Open-HostUrl {
     if (-not $ok) { throw ('Links to ' + $hostName + ' are not opened from here.') }
     Start-Process $u.AbsoluteUri
 }
+function Show-HostPicture {
+    # Clicking the "Saved" message: opens Pictures\Modern Media Library Manager with the picture selected. Only that folder.
+    param([string]$Path)
+    $pics = [Environment]::GetFolderPath('MyPictures'); if (-not $pics) { $pics = Join-Path $script:AppData 'Pictures' }
+    $dir = Join-Path $pics 'Modern Media Library Manager'
+    $full = [IO.Path]::GetFullPath($Path)
+    if (-not $full.StartsWith($dir + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase) -or -not (Test-Path -LiteralPath $full)) { throw 'Only saved pictures can be shown.' }
+    Start-Process -FilePath 'explorer.exe' -ArgumentList ('/select,"{0}"' -f $full)
+}
 function Save-HostPicture {
     # "Save as picture": the page sends a PNG (base64, under 15 MB); it goes to Pictures\Modern Media Library Manager.
     param([string]$Name, [string]$Base64)
@@ -1413,6 +1422,7 @@ $script:Commands = [ordered]@{
     'collections.get' = @{ Fetch = $false; Run = { param($a) ConvertTo-Json -InputObject (Get-PageCollections) -Depth 6 -Compress } }
     'collections.save' = @{ Fetch = $false; Run = { param($a) Save-PageCollections $a.collections; ConvertTo-Json -InputObject (Get-PageCollections) -Depth 6 -Compress } }
     'open.url'       = @{ Fetch = $false; Run = { param($a) Open-HostUrl ([string]$a.url); 'true' } }
+    'picture.show'   = @{ Fetch = $false; Run = { param($a) Show-HostPicture ([string]$a.path); 'true' } }
     'picture.save'   = @{ Fetch = $false; Run = { param($a) ConvertTo-PageJson (Save-HostPicture ([string]$a.name) ([string]$a.png)) } }
     'update.check'   = @{ Fetch = $false; Run = { param($a) ConvertTo-PageJson (Start-Updater 'Check') } }
     'update.stage'   = @{ Fetch = $false; Run = { param($a) ConvertTo-PageJson (Start-Updater 'Stage') } }

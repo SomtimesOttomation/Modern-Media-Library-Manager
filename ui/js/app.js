@@ -19,10 +19,12 @@ const view = $('#view');
 let qTimer = 0;               // the search box's typing pause
 let current = null; // { mod, ctx, cleanup }
 
-export function toast(msg, action) {
-  const t = h('div', { class: 'toast' }, msg, action ? h('button', { class: 'btn', type: 'button', style: { marginLeft: '10px' }, onclick: () => { action.fn(); t.remove(); } }, action.label) : null);
+// opts: { ms: how long it stays, onClick: clicking the message itself (it closes after) }
+export function toast(msg, action, opts = {}) {
+  const t = h('div', { class: 'toast' + (opts.onClick ? ' toast-click' : ''), title: opts.title || null, role: opts.onClick ? 'button' : null, tabindex: opts.onClick ? '0' : null }, msg, action ? h('button', { class: 'btn', type: 'button', style: { marginLeft: '10px' }, onclick: (e) => { e.stopPropagation(); action.fn(); t.remove(); } }, action.label) : null);
+  if (opts.onClick) { const go = () => { opts.onClick(); t.remove(); }; t.addEventListener('click', go); t.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); }); }
   $('#toasts').append(t);
-  setTimeout(() => t.remove(), action ? 12000 : 4000);
+  setTimeout(() => t.remove(), opts.ms || (action ? 12000 : 4000));
 }
 S.setToast(toast);
 
